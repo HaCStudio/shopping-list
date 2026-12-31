@@ -1,10 +1,10 @@
 # Shufersal Shopping List Telegram Bot
 
-Telegram bot that listens for shopping list messages, marks them with `👀`, adds items to your Shufersal cart via [`shufersal-mcp`](https://github.com/matipojo/shufersal-mcp), and replaces the reaction with `👍` on success, `🤝` if the item is already in the cart, or `👎` on error.
+Telegram bot that listens for shopping list messages, marks them with `👀`, adds items to your Shufersal cart via [`shufersal-mcp`](https://github.com/matipojo/shufersal-mcp), and replaces the reaction with `👍` on success, `🤝` if the item is already in the cart and no quantity increase is needed, or `👎` on error.
 
 ## Telegram shopping messages
 
-- Send an item (or several items on separate lines) to add it to the cart. Products already present are skipped without changing their quantity. For a multi-item message, `👍` means at least one item changed; `🤝` means none changed.
+- Send an item (or several items on separate lines) to add it to the cart. Products already present are skipped unless an explicit quantity is higher than the current cart quantity. For example, if `חלב` has quantity 2, sending `3 חלב` (or `חלב x3`) sets the quantity to 3 and reacts `👍`. Sending `חלב`, `1 חלב`, or `2 חלב` before the increase leaves the quantity unchanged and reacts `🤝`. Repeated product lines use the highest explicitly requested quantity. For a multi-item message, `👍` means at least one item changed; `🤝` means none changed.
 - Reply to an item message with `הסר` or `מחק` to remove its product(s) from the cart.
 - Reply with a new item name to replace the original product(s). You can also change quantity (e.g. reply `2 חלב` to `חלב`). New products are resolved and added before originals are removed. If a replacement is already present, it is not added twice.
 - The bot saves selected product codes in its persistent browser data directory. Messages sent before this update use the current top search result, only if it is still in the cart. Reply to the latest item message after an edit. If the original is no longer present, the bot reports an error instead of adding an unrelated replacement.
