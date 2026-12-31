@@ -30,6 +30,8 @@ export class ShufersalMcpClient {
       env: {
         ...process.env,
         PUPPETEER_USER_DATA_DIR: CONFIG.puppeteerUserDataDir,
+        SHUFERSAL_EMAIL: CONFIG.shufersalEmail,
+        SHUFERSAL_PASSWORD: CONFIG.shufersalPassword,
       },
     });
 

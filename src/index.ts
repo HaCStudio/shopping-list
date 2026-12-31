@@ -91,6 +91,14 @@ async function start() {
   console.log("Starting Shufersal Shopping Bot...");
   await mcp.connect();
 
+  try {
+    console.log("Opening Shufersal browser session...");
+    await mcp.ensureOpened();
+    console.log("Shufersal browser session is ready.");
+  } catch (err) {
+    console.warn("Initial open_shufersal failed (will retry on first message):", err);
+  }
+
   const shutdown = async () => {
     console.log("Shutting down...");
     bot.stop();
@@ -103,7 +111,7 @@ async function start() {
 
   await bot.start({
     onStart: (botInfo) => {
-      console.log(`Bot @${botInfo.username} is running.`);
+      console.log(`Bot @${botInfo.username} is running and ready for items.`);
     },
   });
 }

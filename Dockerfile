@@ -16,8 +16,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Clone and build shufersal-mcp
+COPY scripts/patch-mcp.mjs /app/scripts/patch-mcp.mjs
+
+# Clone, patch, and build shufersal-mcp
 RUN git clone --depth=1 https://github.com/matipojo/shufersal-mcp.git /app/shufersal-mcp \
+    && node /app/scripts/patch-mcp.mjs /app/shufersal-mcp \
     && cd /app/shufersal-mcp \
     && npm install \
     && npx tsc --rootDir src

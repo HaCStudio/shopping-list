@@ -5,6 +5,8 @@ import path from "node:path";
 interface HaOptions {
   telegram_bot_token?: string;
   allowed_chat_ids?: string[];
+  shufersal_email?: string;
+  shufersal_password?: string;
 }
 
 function loadHaOptions(): HaOptions {
@@ -42,6 +44,10 @@ const allowedChatIds = new Set<string>(
 export const CONFIG = {
   telegramBotToken: token,
   allowedChatIds,
+  shufersalEmail:
+    process.env.SHUFERSAL_EMAIL || haOptions.shufersal_email || "",
+  shufersalPassword:
+    process.env.SHUFERSAL_PASSWORD || haOptions.shufersal_password || "",
   shufersalMcpPath: path.resolve(
     process.env.SHUFERSAL_MCP_PATH || "./shufersal-mcp/dist/index.js"
   ),

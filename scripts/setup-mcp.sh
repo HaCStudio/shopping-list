@@ -6,6 +6,7 @@ if [ ! -d "shufersal-mcp" ]; then
   git clone --depth=1 https://github.com/matipojo/shufersal-mcp.git shufersal-mcp
 fi
 
+node scripts/patch-mcp.mjs ./shufersal-mcp
 cd shufersal-mcp
 npm install
 npx tsc --rootDir src
