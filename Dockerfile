@@ -12,7 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     websockify \
     x11vnc \
     xvfb \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && printf '<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=true&resize=scale"></head></html>\n' > /usr/share/novnc/index.html
 
 WORKDIR /app
 
