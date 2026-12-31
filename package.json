@@ -1,0 +1,22 @@
+{
+  "name": "shufersal-shopping-bot",
+  "version": "0.1.0",
+  "description": "Telegram shopping list bot that adds items to Shufersal cart via shufersal-mcp",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "test:mcp": "tsx scripts/test-mcp.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.3",
+    "dotenv": "^16.4.7",
+    "grammy": "^1.35.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.3"
+  }
+}

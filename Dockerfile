@@ -1,0 +1,37 @@
+FROM node:22-bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    chromium \
+    git \
+    novnc \
+    websockify \
+    x11vnc \
+    xvfb \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Clone and build shufersal-mcp
+RUN git clone --depth=1 https://github.com/matipojo/shufersal-mcp.git /app/shufersal-mcp \
+    && cd /app/shufersal-mcp \
+    && npm install \
+    && npx tsc --rootDir src
+
+# Install and build Telegram bot
+COPY package*.json tsconfig.json ./
+RUN npm install
+
+COPY src ./src
+RUN npm run build
+
+COPY run.sh /app/run.sh
+RUN chmod +x /app/run.sh
+
+EXPOSE 6080
+
+CMD ["/app/run.sh"]
