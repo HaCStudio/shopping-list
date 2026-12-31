@@ -1,6 +1,6 @@
 name: "Shufersal Shopping Bot"
 description: "Telegram shopping list bot that adds items to your Shufersal cart via shufersal-mcp"
-version: "0.0.7"
+version: "0.0.8"
 slug: "shufersal_shopping_bot"
 url: "https://github.com/HaCStudio/shopping-list"
 image: "ghcr.io/hacstudio/shopping-list"
