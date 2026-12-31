@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CONFIG } from "./config.js";
+import { withShufersalSession } from "./session-recovery.js";
 
 export interface ShufersalProduct {
   code: string;
@@ -24,7 +25,6 @@ type TextContent = Array<{ type: string; text?: string }>;
 export class ShufersalMcpClient {
   private client: Client | null = null;
   private transport: StdioClientTransport | null = null;
-  private siteOpened = false;
 
   async connect(): Promise<void> {
     if (this.client) return;
@@ -49,48 +49,45 @@ export class ShufersalMcpClient {
     console.log("Connected to shufersal-mcp");
   }
 
+  /** Check real authentication every time, not just whether the browser once opened. */
   async ensureOpened(): Promise<void> {
-    await this.connect();
-    if (this.siteOpened) return;
+    await this.ensureSession();
+  }
 
+  private async ensureSession(): Promise<boolean> {
+    await this.connect();
     const res = await this.client!.callTool({
       name: "open_shufersal",
       arguments: { hasCreatedShoppingList: true },
     });
-
-    if (res.isError) {
-      const msg = this.extractText(res.content as TextContent);
-      throw new Error(`open_shufersal failed: ${msg}`);
+    const text = this.extractText(res.content as TextContent);
+    if (res.isError) throw new Error(text || "Shufersal session verification failed");
+    const result = JSON.parse(text) as { reauthenticated?: boolean };
+    if (typeof result.reauthenticated !== "boolean") {
+      throw new Error("Invalid Shufersal session response. Rebuild the patched MCP server.");
     }
-
-    this.siteOpened = true;
+    if (result.reauthenticated) console.info("Shufersal login restored successfully.");
+    return result.reauthenticated;
   }
 
   async search(query: string): Promise<ShufersalProduct[]> {
-    await this.ensureOpened();
-
-    const res = await this.client!.callTool({
-      name: "search_shufersal",
-      arguments: { query },
+    return withShufersalSession(() => this.ensureSession(), async () => {
+      const res = await this.client!.callTool({
+        name: "search_shufersal",
+        arguments: { query },
+      });
+      const text = this.extractText(res.content as TextContent);
+      if (res.isError) throw new Error(text || `Search failed for "${query}"`);
+      const jsonMatch = text.match(/\[[\s\S]*\]/);
+      return jsonMatch ? JSON.parse(jsonMatch[0]) as ShufersalProduct[] : [];
     });
-
-    const text = this.extractText(res.content as TextContent);
-    if (res.isError) {
-      // Reset siteOpened in case page navigated away or session closed
-      this.siteOpened = false;
-      throw new Error(text || `Search failed for "${query}"`);
-    }
-
-    const jsonMatch = text.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) {
-      return [];
-    }
-
-    return JSON.parse(jsonMatch[0]) as ShufersalProduct[];
   }
 
   async getCart(): Promise<CartEntry[]> {
-    await this.ensureOpened();
+    return withShufersalSession(() => this.ensureSession(), () => this.readCart());
+  }
+
+  private async readCart(): Promise<CartEntry[]> {
     const res = await this.client!.callTool({ name: "get_shufersal_cart", arguments: {} });
     const text = this.extractText(res.content as TextContent);
     if (res.isError) throw new Error(text || "Failed to read cart");
@@ -107,48 +104,49 @@ export class ShufersalMcpClient {
     qty: number,
     sellingMethod?: ShufersalProduct["sellingMethod"]
   ): Promise<void> {
-    await this.ensureOpened();
-    const res = await this.client!.callTool({
-      name: "set_shufersal_cart_quantity",
-      arguments: {
-        product_id: code,
-        qty,
-        sellingMethod: typeof sellingMethod === "string" ? sellingMethod : sellingMethod?.code || "",
-      },
+    // Setting the absolute quantity (including zero) is safe to retry.
+    await withShufersalSession(() => this.ensureSession(), async () => {
+      const res = await this.client!.callTool({
+        name: "set_shufersal_cart_quantity",
+        arguments: { product_id: code, qty, sellingMethod: this.sellingMethodCode(sellingMethod, "") },
+      });
+      if (res.isError) {
+        throw new Error(this.extractText(res.content as TextContent) || `Failed to update ${code}`);
+      }
     });
-    if (res.isError) {
-      throw new Error(this.extractText(res.content as TextContent) || `Failed to update ${code}`);
-    }
   }
 
   async addToCart(
     productId: string,
-    sellingMethod: string | { code?: string },
+    sellingMethod: ShufersalProduct["sellingMethod"],
     qty: number
   ): Promise<void> {
-    await this.ensureOpened();
+    const add = async () => {
+      const res = await this.client!.callTool({
+        name: "add_to_shufersal_cart",
+        arguments: {
+          product_id: productId,
+          sellingMethod: this.sellingMethodCode(sellingMethod, "BY_UNIT"),
+          qty,
+        },
+      });
+      if (res.isError) {
+        throw new Error(this.extractText(res.content as TextContent) || `Failed to add ${productId} to cart`);
+      }
+      if (!(await this.readCart()).some(entry => entry.code === productId)) {
+        throw new Error(`Product ${productId} was not added to the cart`);
+      }
+    };
+    // The session may have changed since the caller's original duplicate
+    // check, or a previous write may have succeeded before its response failed.
+    const addIfAbsent = async () => {
+      if (!(await this.readCart()).some(entry => entry.code === productId)) await add();
+    };
+    await withShufersalSession(() => this.ensureSession(), addIfAbsent);
+  }
 
-    const sellingMethodCode =
-      typeof sellingMethod === "string"
-        ? sellingMethod
-        : sellingMethod?.code || "BY_UNIT";
-
-    const res = await this.client!.callTool({
-      name: "add_to_shufersal_cart",
-      arguments: {
-        product_id: productId,
-        sellingMethod: sellingMethodCode,
-        qty,
-      },
-    });
-
-    if (res.isError) {
-      const text = this.extractText(res.content as TextContent);
-      throw new Error(text || `Failed to add ${productId} to cart`);
-    }
-    if (!(await this.getCart()).some(entry => entry.code === productId)) {
-      throw new Error(`Product ${productId} was not added to the cart`);
-    }
+  private sellingMethodCode(method: ShufersalProduct["sellingMethod"] | undefined, fallback: string): string {
+    return typeof method === "string" ? method : method?.code || fallback;
   }
 
   async close(): Promise<void> {
@@ -156,7 +154,6 @@ export class ShufersalMcpClient {
       await this.client.close();
       this.client = null;
       this.transport = null;
-      this.siteOpened = false;
     }
   }
 
