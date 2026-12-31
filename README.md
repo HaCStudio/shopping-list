@@ -17,8 +17,15 @@ Telegram bot that listens for shopping list messages, marks them with `👀`, ad
    https://github.com/HaCStudio/shopping-list
    ```
 3. Refresh the store, find **Shufersal Shopping Bot**, and click **Install** (pulls the pre-built image from `ghcr.io/hacstudio/shufersal-shopping-bot`).
-4. Open the **Configuration** tab, set `telegram_bot_token` and `allowed_chat_ids`, and **Start** the add-on.
-5. Click **Open Web UI** (or **Shufersal Browser** in the sidebar) to log into Shufersal once via noVNC.
+4. Open the **Configuration** tab, set `telegram_bot_token` and `allowed_chat_ids`.
+5. For automatic login, enter your Shufersal account email in `shufersal_email` and password in `shufersal_password`, then **Save** and **Start** or restart the add-on. These options are passed to the MCP server as `SHUFERSAL_EMAIL` and `SHUFERSAL_PASSWORD`.
+6. If you prefer manual login, leave both credential options empty and use **Open Web UI** (or **Shufersal Browser** in the sidebar) to log in via noVNC.
+
+## Automatic session recovery
+
+The add-on verifies the current authenticated Shufersal session at startup and before each shopping operation. It reuses valid browser cookies and logs in with the configured credentials only when the session has expired. A failed operation is retried once if a new session is established; an ambiguous add is checked against the cart before retrying. Login attempts are rate-limited to one per minute to avoid hammering the login form. Authentication failures are shown in the Telegram reply or startup log without printing the credentials. If login is unsuccessful, check your credentials or open the Web UI. Use `/status` in Telegram to verify authentication.
+
+For local/Docker use, set `SHUFERSAL_EMAIL` and `SHUFERSAL_PASSWORD` as environment variables (or in the local `.env` file). Keep credentials private; do not commit them.
 
 ## Local Testing
 

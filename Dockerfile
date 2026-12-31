@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY scripts/patch-mcp.mjs scripts/cart-tools.ts /app/scripts/
+COPY scripts/patch-mcp.mjs scripts/cart-tools.ts scripts/open-shufersal.ts scripts/session-policy.ts /app/scripts/
 
 # Clone, patch, and build shufersal-mcp
 RUN git clone --depth=1 https://github.com/matipojo/shufersal-mcp.git /app/shufersal-mcp \

@@ -57,7 +57,7 @@ bot.command("status", async (ctx) => {
   if (!isAuthorized(ctx.chat.id)) return;
   try {
     await queue.enqueue(() => mcp.ensureOpened());
-    await ctx.reply("Connected to Shufersal MCP.");
+    await ctx.reply("Authenticated to Shufersal.");
   } catch (err) {
     await ctx.reply(`Shufersal MCP error: ${(err as Error).message}`);
   }

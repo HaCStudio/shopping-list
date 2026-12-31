@@ -35,50 +35,10 @@ if (!browserTs.includes(oldLaunch)) {
   console.log("Patched src/browser.ts for Docker/Chromium.");
 }
 
-// 2. Patch src/tools/open-shufersal.ts to auto-login when SHUFERSAL_EMAIL & SHUFERSAL_PASSWORD are set
-const openPath = path.join(mcpDir, "src/tools/open-shufersal.ts");
-let openTs = fs.readFileSync(openPath, "utf-8");
-
-const oldGoto = `				const page = await ensureBrowser();
-				await page.goto(CONFIG.SHUFERSAL_BASE_URL);`;
-
-const newGoto = `				const page = await ensureBrowser();
-				await page.goto(CONFIG.SHUFERSAL_BASE_URL, { waitUntil: "domcontentloaded" });
-
-				const email = process.env.SHUFERSAL_EMAIL;
-				const password = process.env.SHUFERSAL_PASSWORD;
-				if (email && password) {
-					try {
-						const needsLogin = await page.evaluate(() => {
-							return !!document.querySelector('a[href*="/login"], .login-link, [data-target*="login"]');
-						});
-						if (needsLogin) {
-							await page.goto(\`\${CONFIG.SHUFERSAL_BASE_URL}login\`, { waitUntil: "networkidle2" });
-							const emailSel = 'input[name="j_username"], #j_username, input[type="email"]';
-							const passSel = 'input[name="j_password"], #j_password, input[type="password"]';
-							if (await page.$(emailSel) && await page.$(passSel)) {
-								await page.type(emailSel, email, { delay: 20 });
-								await page.type(passSel, password, { delay: 20 });
-								await Promise.all([
-									page.waitForNavigation({ waitUntil: "networkidle2", timeout: 15000 }).catch(() => {}),
-									page.click('button[type="submit"], input[type="submit"]'),
-								]);
-							}
-						}
-					} catch (loginErr) {
-						console.error("Auto-login attempt failed:", loginErr);
-					}
-				}`;
-
-if (!openTs.includes(oldGoto)) {
-  if (!openTs.includes("SHUFERSAL_EMAIL")) {
-    throw new Error("Could not find page.goto block in src/tools/open-shufersal.ts");
-  }
-} else {
-  openTs = openTs.replace(oldGoto, newGoto);
-  fs.writeFileSync(openPath, openTs, "utf-8");
-  console.log("Patched src/tools/open-shufersal.ts for auto-login.");
-}
+// 2. Replace the upstream opener with verified session recovery.
+fs.copyFileSync(new URL("./open-shufersal.ts", import.meta.url), path.join(mcpDir, "src/tools/open-shufersal.ts"));
+fs.copyFileSync(new URL("./session-policy.ts", import.meta.url), path.join(mcpDir, "src/session-policy.ts"));
+console.log("Installed Shufersal session verification and automatic login.");
 
 // 3. Add live cart tools to the upstream MCP server.
 const cartToolsPath = new URL("./cart-tools.ts", import.meta.url);
