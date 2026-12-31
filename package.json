@@ -7,6 +7,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
+    "test": "tsx --test tests/*.test.ts",
     "test:mcp": "tsx scripts/test-mcp.ts"
   },
   "dependencies": {

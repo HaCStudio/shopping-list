@@ -1,4 +1,7 @@
 import { Bot } from "grammy";
+import fs from "node:fs";
+import path from "node:path";
+import { processShoppingMessage } from "./shopping.js";
 import { CONFIG } from "./config.js";
 import { ShufersalMcpClient } from "./mcp-client.js";
 import { parseShoppingMessage } from "./parser.js";
@@ -8,6 +11,21 @@ const bot = new Bot(CONFIG.telegramBotToken);
 const mcp = new ShufersalMcpClient();
 const queue = new SequentialQueue();
 
+// Keep the selected product codes for reply operations across restarts.
+// The browser data directory is already persisted by the Home Assistant add-on.
+const messageFile = path.join(CONFIG.puppeteerUserDataDir, "telegram-shopping-messages.json");
+const messageProducts = new Map<string, string[]>();
+if (fs.existsSync(messageFile)) {
+  const saved = JSON.parse(fs.readFileSync(messageFile, "utf8")) as [string, string[]][];
+  for (const [key, codes] of saved) messageProducts.set(key, codes);
+}
+
+function saveMessages(): void {
+  fs.mkdirSync(path.dirname(messageFile), { recursive: true });
+  fs.writeFileSync(messageFile + ".tmp", JSON.stringify([...messageProducts]));
+  fs.renameSync(messageFile + ".tmp", messageFile);
+}
+
 function isAuthorized(chatId: number): boolean {
   if (CONFIG.allowedChatIds.size === 0) return true;
   return CONFIG.allowedChatIds.has(String(chatId));
@@ -16,7 +34,7 @@ function isAuthorized(chatId: number): boolean {
 async function safeReact(
   chatId: number,
   messageId: number,
-  emoji: "👀" | "👍" | "👎"
+  emoji: "👀" | "👍" | "👎" | "🤝"
 ): Promise<void> {
   try {
     await bot.api.setMessageReaction(chatId, messageId, [
@@ -51,37 +69,36 @@ bot.on("message:text", async (ctx) => {
     return;
   }
 
-  const items = parseShoppingMessage(ctx.message.text);
-  if (items.length === 0) return;
+  const text = ctx.message.text;
+  if (parseShoppingMessage(text).length === 0) return;
 
   const chatId = ctx.chat.id;
   const messageId = ctx.message.message_id;
+  const reply = ctx.message.reply_to_message;
+  // A reply to a bot response or a non-shopping message must not search or
+  // accidentally remove a similarly named item.
+  if (reply && (!reply.text || reply.from?.is_bot || parseShoppingMessage(reply.text).length === 0)) return;
 
-  // Mark as read/processing immediately
   await safeReact(chatId, messageId, "👀");
 
   try {
-    const addedNames: string[] = [];
-
-    await queue.enqueue(async () => {
-      for (const item of items) {
-        const results = await mcp.search(item.query);
-        if (results.length === 0) {
-          throw new Error(`No results found for "${item.query}"`);
-        }
-
-        const top = results[0];
-        await mcp.addToCart(top.code, top.sellingMethod, item.qty);
-        addedNames.push(`${item.qty}x ${top.name}`);
-      }
+    const result = await queue.enqueue(async () => {
+      const targetKey = reply ? `${chatId}:${reply.message_id}` : undefined;
+      const result = await processShoppingMessage(mcp, text, reply && targetKey ? {
+        text: reply.text!,
+        codes: messageProducts.get(targetKey),
+      } : undefined);
+      if (targetKey) messageProducts.set(targetKey, []);
+      messageProducts.set(`${chatId}:${messageId}`, result.codes);
+      saveMessages();
+      return result;
     });
 
-    // Replace 👀 with 👍 once added to cart
-    await safeReact(chatId, messageId, "👍");
-    console.log(`Added to cart: ${addedNames.join(", ")}`);
+    await safeReact(chatId, messageId, result.reaction);
+    console.log(`Processed shopping message ${messageId}: ${result.reaction}`);
   } catch (err) {
     await safeReact(chatId, messageId, "👎");
-    await ctx.reply(`Could not add to cart: ${(err as Error).message}`, {
+    await ctx.reply(`Could not update cart: ${(err as Error).message}`, {
       reply_parameters: { message_id: messageId },
     });
   }
