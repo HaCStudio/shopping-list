@@ -9,7 +9,7 @@ export interface ShufersalProduct {
     value?: number;
     formattedValue?: string;
   };
-  sellingMethod: string;
+  sellingMethod: string | { code?: string };
   unitDescription?: string;
   brandName?: string;
 }
@@ -86,16 +86,21 @@ export class ShufersalMcpClient {
 
   async addToCart(
     productId: string,
-    sellingMethod: string,
+    sellingMethod: string | { code?: string },
     qty: number
   ): Promise<void> {
     await this.ensureOpened();
+
+    const sellingMethodCode =
+      typeof sellingMethod === "string"
+        ? sellingMethod
+        : sellingMethod?.code || "BY_UNIT";
 
     const res = await this.client!.callTool({
       name: "add_to_shufersal_cart",
       arguments: {
         product_id: productId,
-        sellingMethod,
+        sellingMethod: sellingMethodCode,
         qty,
       },
     });
