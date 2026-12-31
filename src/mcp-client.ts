@@ -14,6 +14,11 @@ export interface ShufersalProduct {
   brandName?: string;
 }
 
+export interface CartEntry {
+  code: string;
+  qty: number;
+}
+
 type TextContent = Array<{ type: string; text?: string }>;
 
 export class ShufersalMcpClient {
@@ -84,6 +89,38 @@ export class ShufersalMcpClient {
     return JSON.parse(jsonMatch[0]) as ShufersalProduct[];
   }
 
+  async getCart(): Promise<CartEntry[]> {
+    await this.ensureOpened();
+    const res = await this.client!.callTool({ name: "get_shufersal_cart", arguments: {} });
+    const text = this.extractText(res.content as TextContent);
+    if (res.isError) throw new Error(text || "Failed to read cart");
+    const entries: unknown = JSON.parse(text);
+    if (!Array.isArray(entries) || !entries.every(entry =>
+      typeof entry?.code === "string" && entry.code.length > 0 &&
+      typeof entry.qty === "number" && Number.isFinite(entry.qty) && entry.qty > 0
+    )) throw new Error("Invalid Shufersal cart response");
+    return entries as CartEntry[];
+  }
+
+  async setCartQuantity(
+    code: string,
+    qty: number,
+    sellingMethod?: ShufersalProduct["sellingMethod"]
+  ): Promise<void> {
+    await this.ensureOpened();
+    const res = await this.client!.callTool({
+      name: "set_shufersal_cart_quantity",
+      arguments: {
+        product_id: code,
+        qty,
+        sellingMethod: typeof sellingMethod === "string" ? sellingMethod : sellingMethod?.code || "",
+      },
+    });
+    if (res.isError) {
+      throw new Error(this.extractText(res.content as TextContent) || `Failed to update ${code}`);
+    }
+  }
+
   async addToCart(
     productId: string,
     sellingMethod: string | { code?: string },
@@ -108,6 +145,9 @@ export class ShufersalMcpClient {
     if (res.isError) {
       const text = this.extractText(res.content as TextContent);
       throw new Error(text || `Failed to add ${productId} to cart`);
+    }
+    if (!(await this.getCart()).some(entry => entry.code === productId)) {
+      throw new Error(`Product ${productId} was not added to the cart`);
     }
   }
 
