@@ -1,0 +1,24 @@
+name: Publish v0.0.9 release
+on:
+  push:
+    branches: ["release/v0.0.9"]
+    paths: [".github/workflows/publish-v0.0.9.yml"]
+permissions:
+  contents: write
+  actions: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: v0.0.9
+      TARGET_SHA: 92d9459c88d232736c2bf285bb28f54de47d3948
+    steps:
+      - name: Create release from merged main commit
+        run: |
+          if ! gh release view "$VERSION" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release create "$VERSION" --target "$TARGET_SHA" --title "$VERSION" --generate-notes --repo "$GH_REPO"
+          fi
+      - name: Start existing Docker publish workflow
+        run: gh workflow run release.yml --ref "$VERSION" --repo "$GH_REPO"
