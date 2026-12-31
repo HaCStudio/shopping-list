@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     x11vnc \
     xvfb \
     && rm -rf /var/lib/apt/lists/* \
-    && printf '<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=true&resize=scale"></head></html>\n' > /usr/share/novnc/index.html
+    && printf '<!DOCTYPE html><html><head><script>const b=location.pathname.replace(/\/[^\/]*$/,"");const p=(b+"/websockify").replace(/^\//,"");location.replace("vnc.html?autoconnect=true&resize=scale&path="+encodeURIComponent(p));</script></head></html>\n' > /usr/share/novnc/index.html
 
 WORKDIR /app
 
