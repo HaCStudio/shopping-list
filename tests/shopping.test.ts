@@ -25,11 +25,52 @@ function fake(initial: Record<string, number> = {}) {
   return { cart, entries, calls };
 }
 
-test("existing products are skipped even if searched by a different name or quantity", async () => {
-  const { cart, entries, calls } = fake({ milk: 1 });
-  assert.deepEqual(await processShoppingMessage(cart, "2 milk alias"), { reaction: "🤝", codes: ["milk"] });
-  assert.equal(entries.get("milk"), 1);
+test("higher explicit quantity updates existing product by code, not name", async () => {
+  const { cart, entries, calls } = fake({ milk: 2 });
+  assert.deepEqual(await processShoppingMessage(cart, "4 milk alias"), { reaction: "👍", codes: ["milk"] });
+  assert.equal(entries.get("milk"), 4);
+  assert.deepEqual(calls, ["set:milk:4"]);
+});
+
+test("equal or lower quantities use the already-existing reaction without writes", async () => {
+  const { cart, entries, calls } = fake({ milk: 3 });
+  for (const message of ["3 milk", "2 milk", "1 milk alias", "milk"]) {
+    assert.deepEqual(await processShoppingMessage(cart, message), { reaction: "🤝", codes: ["milk"] });
+  }
+  assert.equal(entries.get("milk"), 3);
   assert.deepEqual(calls, []);
+});
+
+test("implicit quantity never increases an existing item", async () => {
+  const { cart, entries, calls } = fake({ milk: 0.5 });
+  assert.equal((await processShoppingMessage(cart, "milk")).reaction, "🤝");
+  assert.equal(entries.get("milk"), 0.5);
+  assert.deepEqual(calls, []);
+});
+
+test("supported explicit quantity formats increase the existing quantity", async () => {
+  for (const message of ["3 milk", "3x milk", "3 x milk", "milk x3"]) {
+    const { cart, entries, calls } = fake({ milk: 2 });
+    assert.equal((await processShoppingMessage(cart, message)).reaction, "👍");
+    assert.equal(entries.get("milk"), 3);
+    assert.deepEqual(calls, ["set:milk:3"]);
+  }
+});
+
+test("multi-line duplicates use the highest explicit requested quantity", async () => {
+  for (const message of ["milk\n2 milk\n4 milk alias", "4 milk alias\n2 milk\nmilk"]) {
+    const { cart, entries, calls } = fake({ milk: 1 });
+    assert.equal((await processShoppingMessage(cart, message)).reaction, "👍");
+    assert.equal(entries.get("milk"), 4);
+    assert.deepEqual(calls, ["set:milk:4"]);
+  }
+});
+
+test("a multi-item message updates higher quantities and adds new items only", async () => {
+  const { cart, entries, calls } = fake({ milk: 2, eggs: 4 });
+  assert.equal((await processShoppingMessage(cart, "3 milk\n2 eggs\n5 bread")).reaction, "👍");
+  assert.deepEqual([...entries], [["milk", 3], ["eggs", 4], ["bread", 5]]);
+  assert.deepEqual(calls, ["set:milk:3", "add:bread"]);
 });
 
 test("mixed multi-item messages add only missing products", async () => {
@@ -88,4 +129,18 @@ test("failed replacement add does not remove original", async () => {
   await assert.rejects(processShoppingMessage(cart, "bread", { text: "milk" }), /add failed/);
   assert.equal(entries.get("milk"), 1);
   assert.deepEqual(calls, []);
+});
+
+test("reply still allows decreasing the original product quantity", async () => {
+  const { cart, entries, calls } = fake({ milk: 4 });
+  assert.equal((await processShoppingMessage(cart, "2 milk", { text: "4 milk", codes: ["milk"] })).reaction, "👍");
+  assert.equal(entries.get("milk"), 2);
+  assert.deepEqual(calls, ["set:milk:2"]);
+});
+
+test("reply replacing a product with a different existing product keeps its quantity", async () => {
+  const { cart, entries, calls } = fake({ milk: 1, bread: 2 });
+  await processShoppingMessage(cart, "5 bread", { text: "milk", codes: ["milk"] });
+  assert.deepEqual([...entries], [["bread", 2]]);
+  assert.deepEqual(calls, ["set:milk:0"]);
 });

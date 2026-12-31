@@ -13,12 +13,22 @@ export interface ShoppingResult {
   codes: string[];
 }
 
-async function resolve(cart: ShoppingCart, text: string) {
-  const products = new Map<string, { product: ShufersalProduct; qty: number }>();
+interface ResolvedItem {
+  product: ShufersalProduct;
+  qty: number;
+  explicitQuantity: boolean;
+}
+
+async function resolve(cart: ShoppingCart, text: string, highestExplicitQuantity = false) {
+  const products = new Map<string, ResolvedItem>();
   for (const item of parseShoppingMessage(text)) {
     const [product] = await cart.search(item.query);
     if (!product) throw new Error(`No results found for "${item.query}"`);
-    if (!products.has(product.code)) products.set(product.code, { product, qty: item.qty });
+    const previous = products.get(product.code);
+    if (!previous || (highestExplicitQuantity && item.explicitQuantity &&
+      (!previous.explicitQuantity || item.qty > previous.qty))) {
+      products.set(product.code, { product, qty: item.qty, explicitQuantity: item.explicitQuantity });
+    }
   }
   return products;
 }
@@ -30,7 +40,7 @@ export async function processShoppingMessage(
   target?: { text: string; codes?: string[] }
 ): Promise<ShoppingResult> {
   const remove = !!target && ["הסר", "מחק"].includes(text.trim());
-  const incoming = remove ? new Map<string, { product: ShufersalProduct; qty: number }>() : await resolve(cart, text);
+  const incoming = remove ? new Map<string, ResolvedItem>() : await resolve(cart, text, !target);
   if (!remove && incoming.size === 0) throw new Error("No shopping items found");
 
   let originalCodes: string[] = [];
@@ -48,12 +58,15 @@ export async function processShoppingMessage(
   let changed = false;
   // Resolve every product before writing; add replacements before removing originals
   // so a failed search or add cannot discard the original item.
-  for (const [code, { product, qty }] of incoming) {
+  for (const [code, { product, qty, explicitQuantity }] of incoming) {
     const current = existing.get(code);
     if (!current) {
       await cart.addToCart(code, product.sellingMethod, qty);
       changed = true;
-    } else if (originalCodes.includes(code) && current.qty !== qty) {
+    } else if (
+      (originalCodes.includes(code) && current.qty !== qty) ||
+      (!target && explicitQuantity && qty > current.qty)
+    ) {
       await cart.setCartQuantity(code, qty, product.sellingMethod);
       changed = true;
     }
