@@ -9,6 +9,12 @@ Telegram bot that listens for shopping list messages, marks them with `👀`, ad
 - Reply with a new item name to replace the original product(s). You can also change quantity (e.g. reply `2 חלב` to `חלב`). New products are resolved and added before originals are removed. If a replacement is already present, it is not added twice.
 - The bot saves selected product codes in its persistent browser data directory. Messages sent before this update use the current top search result, only if it is still in the cart. Reply to the latest item message after an edit. If the original is no longer present, the bot reports an error instead of adding an unrelated replacement.
 
+## Telegram rate limits and message failures
+
+Shopping messages are processed in arrival order using a single cart queue. A failed message is marked 👎 and the bot continues with the next message; a failure to send a reaction or reply does not stop cart processing or Telegram polling.
+
+Outgoing Telegram API calls that return HTTP 429 are retried up to three times (four attempts total), waiting for Telegram's `retry_after` before each retry. If the final reaction still fails, the bot attempts to reply with "Try again in X minutes" using the latest retry interval, rounded up. Telegram can also rate-limit that reply; if delivery ultimately fails, the error is logged in the add-on logs. Cart modifications are not repeated because a reaction failed. Telegram feedback may arrive later than cart processing during a rate limit.
+
 ## Home Assistant OS Installation (x86_64)
 
 1. In Home Assistant, go to **Settings → Add-ons → Add-on Store** (or **Settings → Apps → App Store**).

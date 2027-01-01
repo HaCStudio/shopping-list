@@ -6,10 +6,20 @@ import { CONFIG } from "./config.js";
 import { ShufersalMcpClient } from "./mcp-client.js";
 import { parseShoppingMessage } from "./parser.js";
 import { SequentialQueue } from "./queue.js";
+import { retryTelegram, runShoppingJob } from "./telegram-feedback.js";
 
 const bot = new Bot(CONFIG.telegramBotToken);
 const mcp = new ShufersalMcpClient();
 const queue = new SequentialQueue();
+// Serialize Telegram feedback separately from the single-browser cart queue.
+const feedbackQueue = new SequentialQueue();
+
+function send<T>(request: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  return feedbackQueue.enqueue(() => retryTelegram(request, signal));
+}
+
+// grammY otherwise stops long polling on an unhandled middleware error.
+bot.catch(error => console.error("Telegram update failed:", error.error));
 
 // Keep the selected product codes for reply operations across restarts.
 // The browser data directory is already persisted by the Home Assistant add-on.
@@ -31,36 +41,23 @@ function isAuthorized(chatId: number): boolean {
   return CONFIG.allowedChatIds.has(String(chatId));
 }
 
-async function safeReact(
-  chatId: number,
-  messageId: number,
-  emoji: "👀" | "👍" | "👎" | "🤝"
-): Promise<void> {
-  try {
-    await bot.api.setMessageReaction(chatId, messageId, [
-      { type: "emoji", emoji },
-    ]);
-  } catch (err) {
-    console.warn(`Failed to set reaction ${emoji}:`, err);
-  }
-}
-
 bot.command("start", async (ctx) => {
   if (!isAuthorized(ctx.chat.id)) return;
-  await ctx.reply(
+  void send(() => ctx.reply(
     `Shopping List Bot ready!\nChat ID: \`${ctx.chat.id}\`\nSend any item name (e.g. "2 חלב 3%") to add it to your Shufersal cart.`,
     { parse_mode: "Markdown" }
-  );
+  )).catch(error => console.warn("Failed to send /start reply:", error));
 });
 
 bot.command("status", async (ctx) => {
   if (!isAuthorized(ctx.chat.id)) return;
   try {
     await queue.enqueue(() => mcp.ensureOpened());
-    await ctx.reply("Authenticated to Shufersal.");
   } catch (err) {
-    await ctx.reply(`Shufersal MCP error: ${(err as Error).message}`);
+    void send(() => ctx.reply(`Shufersal MCP error: ${(err as Error).message}`)).catch(error => console.warn("Failed to send /status reply:", error));
+    return;
   }
+  void send(() => ctx.reply("Authenticated to Shufersal.")).catch(error => console.warn("Failed to send /status reply:", error));
 });
 
 bot.on("message:text", async (ctx) => {
@@ -79,29 +76,32 @@ bot.on("message:text", async (ctx) => {
   // accidentally remove a similarly named item.
   if (reply && (!reply.text || reply.from?.is_bot || parseShoppingMessage(reply.text).length === 0)) return;
 
-  await safeReact(chatId, messageId, "👀");
-
-  try {
-    const result = await queue.enqueue(async () => {
-      const targetKey = reply ? `${chatId}:${reply.message_id}` : undefined;
-      const result = await processShoppingMessage(mcp, text, reply && targetKey ? {
-        text: reply.text!,
-        codes: messageProducts.get(targetKey),
-      } : undefined);
-      if (targetKey) messageProducts.set(targetKey, []);
-      messageProducts.set(`${chatId}:${messageId}`, result.codes);
-      saveMessages();
-      return result;
-    });
-
-    await safeReact(chatId, messageId, result.reaction);
+  // Acknowledge the update only after cart processing, not Telegram feedback.
+  // Telegram reaction/reply failures never hold the cart queue.
+  const job = runShoppingJob(() => queue.enqueue(async () => {
+    const targetKey = reply ? `${chatId}:${reply.message_id}` : undefined;
+    const result = await processShoppingMessage(mcp, text, reply && targetKey ? {
+      text: reply.text!,
+      codes: messageProducts.get(targetKey),
+    } : undefined);
+    if (targetKey) messageProducts.set(targetKey, []);
+    messageProducts.set(`${chatId}:${messageId}`, result.codes);
+    saveMessages();
     console.log(`Processed shopping message ${messageId}: ${result.reaction}`);
-  } catch (err) {
-    await safeReact(chatId, messageId, "👎");
-    await ctx.reply(`Could not update cart: ${(err as Error).message}`, {
+    return result;
+  }), {
+    react: async (emoji, signal) => {
+      await send(() => bot.api.setMessageReaction(chatId, messageId, [
+        { type: "emoji", emoji },
+      ]), signal);
+    },
+    reply: message => send(() => ctx.reply(message, {
       reply_parameters: { message_id: messageId },
-    });
-  }
+    })),
+    log: (message, error) => console.warn(`Shopping message ${messageId}: ${message}`, error),
+  });
+  void job.delivered.catch(error => console.error(`Unexpected shopping job error (${messageId}):`, error));
+  await job.processed;
 });
 
 async function start() {
